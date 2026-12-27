@@ -181,7 +181,6 @@ def clonar_y_configurar_vm(
         logger.info("Configurando Cloud-Init para VM %s (IP: %s/24)", nuevo_vmid, ip)
         proxmox.nodes(nodo).qemu(nuevo_vmid).config.post(
             ipconfig0=f"ip={ip}/24,gw={gateway}",
-            net0=f"virtio,bridge={bridge}",
         )
 
         logger.info("Encendiendo VM %s (%s)", nuevo_vmid, nombre)
