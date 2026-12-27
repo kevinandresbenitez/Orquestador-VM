@@ -314,10 +314,16 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     load_dotenv()
 
+    # Variables .env
     nodo = os.getenv("PROXMOX_NODE", "debian")
+    template_id = int(os.getenv("TEMPLATE_ID", "9000"))
     net_prefix = os.getenv("NET_PREFIX", "10.10.10.")
     ip_base_octeto = int(os.getenv("IP_BASE_OCTETO", "10"))
+    gateway = os.getenv("NET_GATEWAY", "10.10.10.1")
+    bridge = os.getenv("NET_BRIDGE", "vmbr1")
+    haproxy_backend = os.getenv("HAPROXY_BACKEND", "backend_web")
     haproxy_socket = os.getenv("HAPROXY_SOCKET", "/run/haproxy/admin.sock")
+    haproxy_cfg = os.getenv("HAPROXY_CFG", "/etc/haproxy/haproxy.cfg")
 
     proxmox = obtener_instancia_proxmox()
 
@@ -329,7 +335,7 @@ if __name__ == "__main__":
         else None
     )
 
-    print("--- Testeo de lectura (sin cambios en Proxmox) ---")
+    print("--- Testeo de lectura ---")
     print("Instancias existentes:", instancias)
     print(f"Siguiente VMID libre: {siguiente_vmid}")
     print(f"IP calculada para esa VM: {siguiente_ip}")
@@ -338,3 +344,57 @@ if __name__ == "__main__":
         "Acceso al socket HAProxy:",
         bool(enviar_comando_haproxy("show info", haproxy_socket)),
     )
+
+    print("\n--- Crear y registrar MV ---")
+    creada = escalar_arriba(
+        proxmox=proxmox,
+        nodo=nodo,
+        template_id=template_id,
+        net_prefix=net_prefix,
+        ip_base_octeto=ip_base_octeto,
+        gateway=gateway,
+        bridge=bridge,
+        haproxy_backend=haproxy_backend,
+        haproxy_socket=haproxy_socket,
+        haproxy_cfg=haproxy_cfg,
+    )
+    print("Resultado :", creada)
+
+    if creada:
+        print("\n--- Evaluar estado ---")
+        vmid = creada["vmid"]
+        ip = creada["ip"]
+
+        estado_actual = proxmox.nodes(nodo).qemu(vmid).status.current.get()
+        estado_vm = estado_actual.get("status") if isinstance(estado_actual, dict) else "unknown"
+        print(f"Estado en Proxmox (VM {vmid}): {estado_vm}")
+
+        try:
+            resp_health = requests.get(f"http://{ip}/health", timeout=5)
+            print(
+                f"Check /health ({ip}): HTTP {resp_health.status_code} - "
+                f"{resp_health.text.strip()}"
+            )
+        except RequestException as e:
+            print(f"Check /health ({ip}) falló: {e}")
+
+        print("Candidata LIFO:", seleccionar_vm_a_eliminar(proxmox, nodo))
+        estado_ha = enviar_comando_haproxy(
+            f"show servers state {haproxy_backend}", haproxy_socket
+        )
+        print("Estado en HAProxy:\n", estado_ha)
+
+        input("\nPresiona Enter para continuar y eliminar la instancia de prueba...")
+
+        print("\n--- Baja en HAProxy y eliminación ---")
+        eliminada = escalar_abajo(
+            proxmox=proxmox,
+            nodo=nodo,
+            haproxy_backend=haproxy_backend,
+            haproxy_socket=haproxy_socket,
+            haproxy_cfg=haproxy_cfg,
+        )
+        print("Resultado :", eliminada)
+
+        print("\n--- 5. Estado final ---")
+        print("Instancias:", obtener_instancias_existentes(proxmox, nodo))
