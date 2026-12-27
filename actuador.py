@@ -180,8 +180,7 @@ def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
 
 # Aprovisionamiento e integración
 def clonar_y_configurar_vm(
-    proxmox, nodo, template_id, nuevo_vmid, nombre, ip, gateway, bridge
-):
+    proxmox, nodo, template_id, nuevo_vmid, nombre, ip, gateway):
     """
     Clona la plantilla base, configura red vía Cloud-Init y enciende la VM.
     """
@@ -241,7 +240,6 @@ def escalar_arriba(
     net_prefix,
     ip_base_octeto,
     gateway,
-    bridge,
     haproxy_backend,
     haproxy_socket,
     haproxy_cfg,
@@ -260,7 +258,7 @@ def escalar_arriba(
     nueva_ip = calcular_ip_instancia(numero, net_prefix, ip_base_octeto)
 
     if not clonar_y_configurar_vm(
-        proxmox, nodo, template_id, nuevo_vmid, nombre, nueva_ip, gateway, bridge
+        proxmox, nodo, template_id, nuevo_vmid, nombre, nueva_ip, gateway
     ):
         return None
 
@@ -347,7 +345,6 @@ if __name__ == "__main__":
     net_prefix = os.getenv("NET_PREFIX", "10.10.10.")
     ip_base_octeto = int(os.getenv("IP_BASE_OCTETO", "10"))
     gateway = os.getenv("NET_GATEWAY", "10.10.10.1")
-    bridge = os.getenv("NET_BRIDGE", "vmbr1")
     haproxy_backend = os.getenv("HAPROXY_BACKEND", "backend_web")
     haproxy_socket = os.getenv("HAPROXY_SOCKET", "/run/haproxy/admin.sock")
     haproxy_cfg = os.getenv("HAPROXY_CFG", "/etc/haproxy/haproxy.cfg")
@@ -380,7 +377,6 @@ if __name__ == "__main__":
         net_prefix=net_prefix,
         ip_base_octeto=ip_base_octeto,
         gateway=gateway,
-        bridge=bridge,
         haproxy_backend=haproxy_backend,
         haproxy_socket=haproxy_socket,
         haproxy_cfg=haproxy_cfg,
