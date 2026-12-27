@@ -98,33 +98,37 @@ def registrar_en_haproxy(nombre_srv, ip, backend, socket_path, cfg_path):
     """
     Actualiza el servidor en memoria vía socket y agrega/actualiza la línea en disco.
     """
-    enviar_comando_haproxy(
-        f"set server {backend}/{nombre_srv} addr {ip} port 80", socket_path
-    )
-    resp = enviar_comando_haproxy(
-        f"set server {backend}/{nombre_srv} state ready", socket_path
-    )
-    logger.info("HAProxy socket (alta %s -> %s): %s", nombre_srv, ip, resp)
 
-    _actualizar_cfg_disco(nombre_srv, ip, activo=True, cfg_path=cfg_path)
+    srv = nombre_srv.lower()
+
+    resp_add = enviar_comando_haproxy(
+        f"add server {backend}/{srv} {ip}:80 check", socket_path
+    )
+    logger.info("HAProxy socket (add %s -> %s): %s", srv, ip, resp_add)
+
+    resp_en = enviar_comando_haproxy(
+        f"enable server {backend}/{srv}", socket_path
+    )
+    logger.info("HAProxy socket (enable %s): %s", srv, resp_en)
+
+    _actualizar_cfg_disco(srv, ip, backend, activo=True, cfg_path=cfg_path)
     return True
 
 def desregistrar_en_haproxy(nombre_srv, backend, socket_path, cfg_path):
     """
     Pone el servidor en mantenimiento vía socket y lo deshabilita en disco.
     """
-    resp = enviar_comando_haproxy(
-        f"set server {backend}/{nombre_srv} state maint", socket_path
-    )
-    logger.info("HAProxy socket (baja %s): %s", nombre_srv, resp)
+    srv = nombre_srv.lower()
 
-    _actualizar_cfg_disco(nombre_srv, ip=None, activo=False, cfg_path=cfg_path)
+    resp = enviar_comando_haproxy(
+        f"disable server {backend}/{srv}", socket_path
+    )
+    logger.info("HAProxy socket (disable %s): %s", srv, resp)
+
+    _actualizar_cfg_disco(srv, ip=None, backend=backend, activo=False, cfg_path=cfg_path)
     return True
 
-def _actualizar_cfg_disco(nombre_srv, ip, activo, cfg_path):
-    """
-    Persiste el cambio en haproxy.cfg (requiere permisos de escritura sobre el archivo).
-    """
+def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
     if not os.path.exists(cfg_path):
         logger.warning("No se encontró %s para persistir en disco", cfg_path)
         return False
@@ -133,22 +137,38 @@ def _actualizar_cfg_disco(nombre_srv, ip, activo, cfg_path):
         with open(cfg_path, encoding="utf-8") as f:
             lineas = f.readlines()
 
-        nueva_linea = (
-            f"    server {nombre_srv} {ip}:80 check\n"
-            if activo
-            else f"    # server {nombre_srv} deshabilitado\n"
-        )
-        encontrada = False
-        nuevas_lineas = []
-        for linea in lineas:
-            if f"server {nombre_srv} " in linea:
-                nuevas_lineas.append(nueva_linea)
-                encontrada = True
+        if activo:
+            nueva_linea = (
+                f"    server {nombre_srv} {ip}:80 check inter 2000ms fall 2 rise 2\n"
+            )
+            if any(f"server {nombre_srv} " in linea for linea in lineas):
+                nuevas_lineas = [
+                    nueva_linea if f"server {nombre_srv} " in linea else linea
+                    for linea in lineas
+                ]
             else:
-                nuevas_lineas.append(linea)
-
-        if not encontrada and activo:
-            nuevas_lineas.append(nueva_linea)
+                nuevas_lineas = []
+                en_backend = False
+                insertado = False
+                for linea in lineas:
+                    limpia = linea.strip()
+                    if limpia == f"backend {backend}":
+                        en_backend = True
+                        nuevas_lineas.append(linea)
+                        continue
+                    if en_backend and limpia.startswith(
+                        ("frontend ", "backend ", "listen ")
+                    ):
+                        nuevas_lineas.append(nueva_linea)
+                        insertado = True
+                        en_backend = False
+                    nuevas_lineas.append(linea)
+                if en_backend and not insertado:
+                    nuevas_lineas.append(nueva_linea)
+        else:
+            nuevas_lineas = [
+                linea for linea in lineas if f"server {nombre_srv} " not in linea
+            ]
 
         with open(cfg_path, "w", encoding="utf-8") as f:
             f.writelines(nuevas_lineas)
@@ -157,7 +177,6 @@ def _actualizar_cfg_disco(nombre_srv, ip, activo, cfg_path):
     except OSError as e:
         logger.error("Error actualizando %s: %s", cfg_path, e)
         return False
-
 
 # Aprovisionamiento e integración
 def clonar_y_configurar_vm(
@@ -189,6 +208,12 @@ def clonar_y_configurar_vm(
     except (ResourceException, RequestException) as e:
         logger.error("Error al clonar/configurar VM %s: %s", nuevo_vmid, e)
         return False
+
+def eliminar_servidor_haproxy_socket(nombre_srv, backend, socket_path):
+    srv = nombre_srv.lower()
+    resp = enviar_comando_haproxy(f"del server {backend}/{srv}", socket_path)
+    logger.info("HAProxy socket (del %s): %s", srv, resp)
+    return True
 
 def esperar_servicio_web(ip, puerto=80, ruta="/health", timeout=60, intervalo=2):
     """
@@ -303,6 +328,9 @@ def escalar_abajo(
     )
     logger.info("Esperando %s s para drenado de conexiones...", tiempo_drenado)
     time.sleep(tiempo_drenado)
+    eliminar_servidor_haproxy_socket(
+        candidata["name"], haproxy_backend, haproxy_socket
+    )
 
     return apagar_y_eliminar_vm(proxmox, nodo, candidata["vmid"])
 
@@ -395,5 +423,5 @@ if __name__ == "__main__":
         )
         print("Resultado :", eliminada)
 
-        print("\n--- 5. Estado final ---")
+        print("\n--- Estado final ---")
         print("Instancias:", obtener_instancias_existentes(proxmox, nodo))
