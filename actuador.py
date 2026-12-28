@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 # ----- Utilidades -----
 
+
 def obtener_instancias_existentes(proxmox, nodo, prefijo="Instancia-"):
     """
     Lista las VMs cuyo nombre inicia con `prefijo`.
@@ -91,8 +92,8 @@ def esperar_tarea_proxmox(proxmox, nodo, upid, timeout=120, intervalo=2):
     return False
 
 
-
 # ----- Integración con HAProxy -----
+
 
 def enviar_comando_haproxy(comando, socket_path):
     """
@@ -104,7 +105,9 @@ def enviar_comando_haproxy(comando, socket_path):
             sock.connect(socket_path)
             sock.sendall(f"{comando}\n".encode())
             respuesta_bytes = sock.recv(4096)
-            respuesta_decodificada = respuesta_bytes.decode("utf-8", errors="ignore").strip()
+            respuesta_decodificada = respuesta_bytes.decode(
+                "utf-8", errors="ignore"
+            ).strip()
             return respuesta_decodificada
 
     except OSError as e:
@@ -140,7 +143,9 @@ def desregistrar_en_haproxy(nombre_srv, backend, socket_path, cfg_path):
     resp = enviar_comando_haproxy(comando_disable, socket_path)
     logger.info("HAProxy socket (disable %s): %s", srv, resp)
 
-    _actualizar_cfg_disco(srv, ip=None, backend=backend, activo=False, cfg_path=cfg_path)
+    _actualizar_cfg_disco(
+        srv, ip=None, backend=backend, activo=False, cfg_path=cfg_path
+    )
     return True
 
 
@@ -169,7 +174,9 @@ def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
             lineas = f.readlines()
 
         if activo:
-            nueva_linea = f"    server {nombre_srv} {ip}:80 check inter 2000ms fall 2 rise 2\n"
+            nueva_linea = (
+                f"    server {nombre_srv} {ip}:80 check inter 2000ms fall 2 rise 2\n"
+            )
             servidor_existe = any(f"server {nombre_srv} " in linea for linea in lineas)
 
             if servidor_existe:
@@ -190,7 +197,9 @@ def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
                         nuevas_lineas.append(linea)
                         continue
 
-                    es_otro_bloque = en_backend and limpia.startswith(("frontend ", "backend ", "listen "))
+                    es_otro_bloque = en_backend and limpia.startswith(
+                        ("frontend ", "backend ", "listen ")
+                    )
                     if es_otro_bloque:
                         nuevas_lineas.append(nueva_linea)
                         insertado = True
@@ -216,7 +225,6 @@ def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
         return False
 
 
-
 # ----- Aprovisionamiento y Escalado en Proxmox Ve -----
 
 
@@ -225,13 +233,21 @@ def clonar_y_configurar_vm(proxmox, nodo, template_id, nuevo_vmid, nombre, ip, g
     Clona la plantilla base, configura red vía Cloud-Init y enciende la VM.
     """
     try:
-        logger.info("Clonando plantilla %s -> VM %s (%s)", template_id, nuevo_vmid, nombre)
-        upid_clone = proxmox.nodes(nodo).qemu(template_id).clone.post(
-            newid=nuevo_vmid,
-            name=nombre,
-            full=1,
+        logger.info(
+            "Clonando plantilla %s -> VM %s (%s)", template_id, nuevo_vmid, nombre
         )
-        clonacion_exitosa = esperar_tarea_proxmox(proxmox, nodo, upid_clone, timeout=180)
+        upid_clone = (
+            proxmox.nodes(nodo)
+            .qemu(template_id)
+            .clone.post(
+                newid=nuevo_vmid,
+                name=nombre,
+                full=1,
+            )
+        )
+        clonacion_exitosa = esperar_tarea_proxmox(
+            proxmox, nodo, upid_clone, timeout=180
+        )
         if not clonacion_exitosa:
             return False
 
@@ -313,8 +329,8 @@ def escalar_arriba(
     return {"vmid": nuevo_vmid, "name": nombre, "ip": nueva_ip}
 
 
-
 # ----- Desaprovisionamiento y Liberación en Proxmox Ve -----
+
 
 def seleccionar_vm_a_eliminar(proxmox, nodo, prefijo="Instancia-", vmid_protegido=101):
     """
@@ -343,7 +359,9 @@ def apagar_y_eliminar_vm(proxmox, nodo, vmid):
         if esta_corriendo:
             logger.info("Apagando VM %s...", vmid)
             upid_stop = proxmox.nodes(nodo).qemu(vmid).status.stop.post()
-            apagado_exitoso = esperar_tarea_proxmox(proxmox, nodo, upid_stop, timeout=60)
+            apagado_exitoso = esperar_tarea_proxmox(
+                proxmox, nodo, upid_stop, timeout=60
+            )
             if not apagado_exitoso:
                 return False
 
@@ -412,7 +430,9 @@ if __name__ == "__main__":
 
     siguiente_ip = None
     if siguiente_vmid is not None:
-        siguiente_ip = calcular_ip_instancia(siguiente_vmid - 100, net_prefix, ip_base_octeto)
+        siguiente_ip = calcular_ip_instancia(
+            siguiente_vmid - 100, net_prefix, ip_base_octeto
+        )
 
     print("--- Testeo de lectura ---")
     print("Instancias existentes:", instancias)
@@ -423,3 +443,56 @@ if __name__ == "__main__":
         "Acceso al socket HAProxy:",
         bool(enviar_comando_haproxy("show info", haproxy_socket)),
     )
+
+    print("\n--- Crear y registrar MV ---")
+    resultado = escalar_arriba(
+        proxmox=proxmox,
+        nodo=nodo,
+        template_id=template_id,
+        net_prefix=net_prefix,
+        ip_base_octeto=ip_base_octeto,
+        gateway=gateway,
+        haproxy_backend=haproxy_backend,
+        haproxy_socket=haproxy_socket,
+        haproxy_cfg=haproxy_cfg,
+    )
+    print("Resultado :", resultado)
+
+    if resultado:
+        vmid = resultado["vmid"]
+        ip = resultado["ip"]
+
+        print("\n--- Evaluar estado ---")
+        estado_actual = proxmox.nodes(nodo).qemu(vmid).status.current.get()
+        estado_vm = (
+            estado_actual.get("status")
+            if isinstance(estado_actual, dict)
+            else "unknown"
+        )
+        print(f"Estado en Proxmox (VM {vmid}): {estado_vm}")
+
+        try:
+            resp = requests.get(f"http://{ip}:80/health", timeout=5)
+            print(
+                f"Check /health ({ip}): HTTP {resp.status_code} - {resp.text.strip()}"
+            )
+        except requests.RequestException as e:
+            print(f"Check /health ({ip}): error ({e})")
+
+        print("Candidata LIFO:", seleccionar_vm_a_eliminar(proxmox, nodo))
+        estado_haproxy = enviar_comando_haproxy(
+            f"show servers state {haproxy_backend}", haproxy_socket
+        )
+        print("Estado en HAProxy:\n", estado_haproxy)
+
+        input("\nPresiona Enter para continuar y eliminar la instancia de prueba...")
+
+        print("\n--- Eliminar MV ---")
+        eliminado = escalar_abajo(
+            proxmox=proxmox,
+            nodo=nodo,
+            haproxy_backend=haproxy_backend,
+            haproxy_socket=haproxy_socket,
+            haproxy_cfg=haproxy_cfg,
+        )
+        print("Eliminado:", eliminado)
