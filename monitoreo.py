@@ -8,9 +8,13 @@ from requests.exceptions import RequestException
 logger = logging.getLogger(__name__)
 
 
-def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
+# ----- Recolección de Métricas -----
+
+def obtener_metricas_vms(proxmox, nodo, vms_objetivo=None, prefijo="Instancia-"):
     """
-    Consulta el uso de CPU de las VMs activas cuyo nombre inicia con el prefijo especificado.
+    Consulta el uso de CPU de las VMs activas.
+    Si se especifica `vms_objetivo`, filtra por esa lista de VMIDs.
+    Si no se especifica `vms_objetivo`, filtra por aquellas cuyo nombre inicia con `prefijo`.
     Devuelve una tupla: (metricas_validas, vms_excluidas).
     """
     metricas = {}
@@ -28,8 +32,12 @@ def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
         nombre = vm.get("name", "")
         vmid = vm.get("vmid")
 
-        es_instancia = nombre.startswith(prefijo)
-        if not es_instancia:
+        if vms_objetivo:
+            corresponde_evaluar = vmid in vms_objetivo
+        else:
+            corresponde_evaluar = nombre.startswith(prefijo)
+
+        if not corresponde_evaluar:
             continue
 
         esta_ejecutando = vm.get("status") == "running"
@@ -44,6 +52,7 @@ def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
         metricas[vmid] = cpu_porcentaje
 
     return metricas, excluidas
+
 
 def calcular_promedio_cpu(metricas):
     """
@@ -69,7 +78,7 @@ if __name__ == "__main__":
 
     proxmox = obtener_instancia_proxmox()
 
-    metricas, excluidas = obtener_metricas_instancias(proxmox, nodo)
+    metricas, excluidas = obtener_metricas_vms(proxmox, nodo)
     promedio = calcular_promedio_cpu(metricas)
 
     print("Métricas (ID:CPU %):", metricas)
