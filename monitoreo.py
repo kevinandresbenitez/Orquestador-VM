@@ -45,7 +45,6 @@ def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
 
     return metricas, excluidas
 
-
 def calcular_promedio_cpu(metricas):
     """
     Calcula el promedio de uso de CPU a partir del diccionario de métricas.

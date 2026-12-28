@@ -11,9 +11,7 @@ from requests.exceptions import RequestException
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------
-# Utilidades de Proxmox y Red
-# ---------------------------------------------------------
+# ----- Utilidades -----
 
 def obtener_instancias_existentes(proxmox, nodo, prefijo="Instancia-"):
     """
@@ -93,9 +91,8 @@ def esperar_tarea_proxmox(proxmox, nodo, upid, timeout=120, intervalo=2):
     return False
 
 
-# ---------------------------------------------------------
-# Integración con HAProxy
-# ---------------------------------------------------------
+
+# ----- Integración con HAProxy -----
 
 def enviar_comando_haproxy(comando, socket_path):
     """
@@ -219,9 +216,9 @@ def _actualizar_cfg_disco(nombre_srv, ip, backend, activo, cfg_path):
         return False
 
 
-# ---------------------------------------------------------
-# Aprovisionamiento y Escalado (Scale-out)
-# ---------------------------------------------------------
+
+# ----- Aprovisionamiento y Escalado en Proxmox Ve -----
+
 
 def clonar_y_configurar_vm(proxmox, nodo, template_id, nuevo_vmid, nombre, ip, gateway):
     """
@@ -316,9 +313,8 @@ def escalar_arriba(
     return {"vmid": nuevo_vmid, "name": nombre, "ip": nueva_ip}
 
 
-# ---------------------------------------------------------
-# Desaprovisionamiento y Liberación (Scale-in)
-# ---------------------------------------------------------
+
+# ----- Desaprovisionamiento y Liberación en Proxmox Ve -----
 
 def seleccionar_vm_a_eliminar(proxmox, nodo, prefijo="Instancia-", vmid_protegido=101):
     """
@@ -413,7 +409,7 @@ if __name__ == "__main__":
 
     instancias = obtener_instancias_existentes(proxmox, nodo)
     siguiente_vmid = obtener_siguiente_vmid(proxmox, nodo)
-    
+
     siguiente_ip = None
     if siguiente_vmid is not None:
         siguiente_ip = calcular_ip_instancia(siguiente_vmid - 100, net_prefix, ip_base_octeto)

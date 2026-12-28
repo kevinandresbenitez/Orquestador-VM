@@ -26,7 +26,6 @@ def obtener_instancia_proxmox():
 
     return _instancia_proxmox
 
-
 if __name__ == "__main__":
     proxmox = obtener_instancia_proxmox()
     version = proxmox.version.get()
