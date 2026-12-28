@@ -7,8 +7,14 @@ load_dotenv()
 
 _instancia_proxmox = None
 
+
 def obtener_instancia_proxmox():
+    """
+    Devuelve la instancia singleton del cliente ProxmoxAPI utilizando variables de entorno.
+    """
     global _instancia_proxmox
+
+    # Acá inicializamos la conexión con Proxmox si aún no existe
     if _instancia_proxmox is None:
         _instancia_proxmox = ProxmoxAPI(
             os.getenv("PROXMOX_HOST"),
@@ -17,7 +23,9 @@ def obtener_instancia_proxmox():
             token_value=os.getenv("PROXMOX_TOKEN_VALUE"),
             verify_ssl=False,
         )
+
     return _instancia_proxmox
+
 
 if __name__ == "__main__":
     proxmox = obtener_instancia_proxmox()

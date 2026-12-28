@@ -10,28 +10,30 @@ logger = logging.getLogger(__name__)
 
 def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
     """
-    Consulta el uso de CPU de las VMs activas cuyo nombre inicia con el prefijo por defecto (Instancia-).
-    El prefijo se usa para separar las VMs instancias de las que no lo son.
-    Devuelve una tupla: (metricas_validas, vms_excluidas)
-    Las metricas validas son de las MVs activas y encendidas mientras que las exluidas son de las MVs apagadas.
+    Consulta el uso de CPU de las VMs activas cuyo nombre inicia con el prefijo especificado.
+    Devuelve una tupla: (metricas_validas, vms_excluidas).
     """
     metricas = {}
     excluidas = []
 
+    # Acá obtenemos la lista de todas las VMs del nodo especificado en Proxmox
     try:
         vms = proxmox.nodes(nodo).qemu.get()
     except (ResourceException, RequestException) as e:
         logger.error("Error al listar las VMs del nodo %s: %s", nodo, e)
         return metricas, excluidas
 
+    # Acá filtramos y procesamos las métricas de las instancias correspondientes
     for vm in vms:
         nombre = vm.get("name", "")
         vmid = vm.get("vmid")
 
-        if not nombre.startswith(prefijo):
+        es_instancia = nombre.startswith(prefijo)
+        if not es_instancia:
             continue
 
-        if vm.get("status") != "running":
+        esta_ejecutando = vm.get("status") == "running"
+        if not esta_ejecutando:
             logger.warning(
                 "VM %s (%s) omitida (estado: %s)", vmid, nombre, vm.get("status")
             )
@@ -46,12 +48,18 @@ def obtener_metricas_instancias(proxmox, nodo, prefijo="Instancia-"):
 
 def calcular_promedio_cpu(metricas):
     """
-    Calcula el promedio de CPU a partir de las métricas.
-    Devuelve None si no hay instancias válidas en este ciclo.
+    Calcula el promedio de uso de CPU a partir del diccionario de métricas.
+    Devuelve None si no hay métricas válidas.
     """
-    if not metricas:
+    sin_metricas = not metricas
+    if sin_metricas:
         return None
-    return round(sum(metricas.values()) / len(metricas), 2)
+
+    suma_cpu = sum(metricas.values())
+    cantidad_vms = len(metricas)
+    promedio = suma_cpu / cantidad_vms
+
+    return round(promedio, 2)
 
 
 if __name__ == "__main__":
@@ -67,4 +75,4 @@ if __name__ == "__main__":
 
     print("Métricas (ID:CPU %):", metricas)
     print("Excluidas:", excluidas)
-    print("Promedio CPU: %s", promedio,"%")
+    print(f"Promedio CPU: {promedio}%")
