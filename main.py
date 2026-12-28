@@ -1,8 +1,9 @@
 import os
+
 from dotenv import load_dotenv
 
+from monitoreo import calcular_promedio_cpu, obtener_metricas_vms
 from proxmox_api import obtener_instancia_proxmox
-from monitoreo import obtener_metricas_vms, calcular_promedio_cpu
 
 load_dotenv()
 
